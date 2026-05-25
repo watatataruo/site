@@ -10,16 +10,19 @@
  * - Add CAPTCHA verification (e.g. Cloudflare Turnstile / reCAPTCHA) server-side.
  */
 
-// ===== Configuration (replace placeholders for your environment) =====
-const CONFIG = {
-  // Optional: Spreadsheet to store contact submissions.
-  // Keep blank ('') if you do not want to save.
-  SPREADSHEET_ID: 'YOUR_SPREADSHEET_ID',
-  SHEET_NAME: 'inquiries',
+// Script properties are used so real values are not committed to public repository.
+const SCRIPT_PROPERTIES = PropertiesService.getScriptProperties();
 
-  // Optional: Notification email recipient.
-  // Keep blank ('') if you do not want to send notifications.
-  NOTIFY_TO: 'YOUR_NOTIFICATION_EMAIL@example.com',
+// ===== Configuration =====
+const CONFIG = {
+  // Optional: Spreadsheet settings.
+  // If SPREADSHEET_ID is empty, saveToSpreadsheet_ is skipped safely.
+  SPREADSHEET_ID: SCRIPT_PROPERTIES.getProperty('SPREADSHEET_ID') || '',
+  SHEET_NAME: SCRIPT_PROPERTIES.getProperty('SHEET_NAME') || 'inquiries',
+
+  // Optional: Notification destination.
+  // If NOTIFY_TO is empty, sendNotification_ is skipped safely.
+  NOTIFY_TO: SCRIPT_PROPERTIES.getProperty('NOTIFY_TO') || '',
 
   // Rate limit: same email can submit only once per 5 minutes.
   RATE_LIMIT_SECONDS: 60 * 5,
@@ -90,7 +93,7 @@ function doPost(e) {
 
     // 10) Rate limit by email using CacheService.
     const cache = CacheService.getScriptCache();
-    const rateKey = 'rate:' + email.toLowerCase();
+    const rateKey = createRateKey_(email);
     const existing = cache.get(rateKey);
     if (existing) {
       return jsonError_('too many requests; please retry later');
@@ -212,4 +215,22 @@ function containsSpamKeyword_(text) {
   return keywords.some(function (kw) {
     return lowered.indexOf(kw) !== -1;
   });
+}
+
+/**
+ * Creates a stable cache key from email without storing raw email in key.
+ */
+function createRateKey_(email) {
+  const digest = Utilities.computeDigest(
+    Utilities.DigestAlgorithm.SHA_256,
+    email.toLowerCase(),
+    Utilities.Charset.UTF_8
+  );
+
+  const hex = digest.map(function (b) {
+    const v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+
+  return 'rate:' + hex;
 }
